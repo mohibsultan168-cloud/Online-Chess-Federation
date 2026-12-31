@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101827">
+<title>OCF | Account Access</title>
+<style>
+:root{font-family:Arial,Helvetica,sans-serif;color:#f8fafc;background:#0b1220;color-scheme:dark}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:22px 14px;background:radial-gradient(circle at top,#24334d 0,transparent 42%),#0b1220}.wrap{width:100%;max-width:480px}header{text-align:center;margin-bottom:22px}.mark{width:68px;height:68px;margin:0 auto 12px;border-radius:18px;display:grid;place-items:center;background:#17243a;border:1px solid #46536a;font-size:36px}h1{font-size:26px;margin:0}header p,.hint{color:#aab7ca;line-height:1.5}.card{background:#111c2d;border:1px solid #34445b;border-radius:18px;padding:23px;box-shadow:0 18px 55px #0005}h2{font-size:20px;margin:0 0 8px}.hint{font-size:14px;margin:0 0 18px}label{display:block;font-size:13px;color:#cbd5e1;margin:13px 0 6px}input{width:100%;padding:13px;border-radius:10px;border:1px solid #46566d;background:#0b1423;color:#fff;font-size:16px}button{width:100%;padding:13px 15px;border:0;border-radius:10px;background:#8b2635;color:#fff;font-weight:700;font-size:15px;margin-top:12px;cursor:pointer}button:hover{filter:brightness(1.12)}button.secondary{background:#26364d;border:1px solid #53647c}button.google{background:#f8fafc;color:#172033}button:disabled{opacity:.6;cursor:wait}.divider{display:flex;align-items:center;gap:12px;color:#8493a8;font-size:12px;margin:17px 0}.divider:before,.divider:after{content:"";height:1px;background:#3a4960;flex:1}.actions{display:flex;gap:10px}.actions button{flex:1}.status{min-height:22px;margin-top:13px;color:#fbbf24;font-size:13px;line-height:1.45;overflow-wrap:anywhere}.status.ok{color:#86efac}.account{display:none}.user{padding:14px;border:1px solid #34445b;border-radius:12px;background:#0b1423;margin:16px 0;overflow-wrap:anywhere}.small{font-size:12px;color:#9aa9bd;margin-top:6px}footer{text-align:center;color:#8190a5;font-size:12px;line-height:1.5;margin-top:17px}a{color:#bfdbfe}#loginView[hidden],#accountView[hidden]{display:none!important}@media(max-width:420px){.card{padding:18px}h1{font-size:23px}}
+</style>
+</head>
+<body><main class="wrap">
+<header><div class="mark" aria-hidden="true">♟</div><h1>Online Chess Federation</h1><p>Your OCF account</p></header>
+<section class="card" aria-live="polite">
+<div id="loginView">
+<h2>Welcome to OCF</h2><p class="hint">Sign in with your email and password, or continue with Google. New players can create an account below.</p>
+<label for="email">Email address</label><input id="email" type="email" autocomplete="email" placeholder="you@example.com">
+<label for="password">Password</label><input id="password" type="password" autocomplete="current-password" placeholder="Enter your password">
+<button id="emailLogin">Sign in with email</button>
+<div class="actions"><button id="createAccount" class="secondary" type="button">Create account</button><button id="resetPassword" class="secondary" type="button">Forgot password?</button></div>
+<div class="divider">OR</div><button id="googleLogin" class="google" type="button">Continue with Google</button>
+<p class="small">If you originally registered with Google, use the Google button. A Google-only account does not have an email/password login until one is linked.</p>
+</div>
+<div id="accountView" hidden>
+<h2>You're signed in!</h2><p class="hint">Firebase Authentication has verified your OCF account.</p>
+<div class="user"><div class="small">Signed-in account</div><strong id="userName">OCF player</strong><div id="userEmail" class="small"></div><div id="providers" class="small"></div></div>
+<button id="signOut" type="button">Sign out</button>
+</div>
+<div id="status" class="status" role="status" aria-live="polite"></div>
+</section><footer>OCF account access is powered by Firebase Authentication.</footer>
+</main>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+<script>
+const firebaseConfig={apiKey:"AIzaSyAt_mZcFr1CPE6zmJgd3PEvvbBBmdAUX3A",authDomain:"online-chess-federation.firebaseapp.com",projectId:"online-chess-federation",storageBucket:"online-chess-federation.firebasestorage.app",messagingSenderId:"920959445283",appId:"1:920959445283:web:5ba225c91b63522bbcc496",measurementId:"G-DC7ML6KE45"};
+firebase.initializeApp(firebaseConfig);
+const auth=firebase.auth();
+const $=id=>document.getElementById(id);
+const status=$('status');
+function message(text,ok=false){status.textContent=text;status.className='status'+(ok?' ok':'')}
+function credentials(){return {email:$('email').value.trim(),password:$('password').value}}
+function explain(error){const code=error&&error.code||'';const map={
+ 'auth/invalid-email':'That email address is not valid. Check it and try again.',
+ 'auth/user-not-found':'No OCF account was found for that email. Create an account, or use Google if you registered with Google.',
+ 'auth/wrong-password':'That password did not match. If this account was created with Google, choose Continue with Google instead.',
+ 'auth/invalid-credential':'The sign-in details were not accepted. Check the password; if you registered with Google, use Continue with Google.',
+ 'auth/email-already-in-use':'This email already has an account. Try signing in with Google if that is how you registered, or sign in with its existing email/password.',
+ 'auth/weak-password':'Choose a password with at least 6 characters.',
+ 'auth/popup-blocked':'The Google sign-in popup was blocked. Allow popups for this site and try again; redirect sign-in will also be attempted.',
+ 'auth/popup-closed-by-user':'The Google sign-in window was closed before sign-in finished.',
+ 'auth/unauthorized-domain':'This website domain is not authorized in Firebase. Add the exact domain under Firebase Authentication → Settings → Authorized domains.',
+ 'auth/operation-not-allowed':'This sign-in method is not enabled in Firebase Authentication → Sign-in method.',
+ 'auth/account-exists-with-different-credential':'An account already exists for this email using another sign-in method. Sign in using the original method first.',
+ 'auth/network-request-failed':'Network error. Check your internet connection and try again.'};return map[code]||((error&&error.message)||'Something went wrong. Please try again.')}
+function busy(button,on){button.disabled=on;button.dataset.oldText??=button.textContent;button.textContent=on?'Please wait…':button.dataset.oldText}
+$('emailLogin').addEventListener('click',async()=>{const b=$('emailLogin');const {email,password}=credentials();if(!email||!password)return message('Enter both your email address and password.');busy(b,true);try{await auth.signInWithEmailAndPassword(email,password);message('Signed in successfully.',true)}catch(e){message(explain(e))}finally{busy(b,false)}});
+$('createAccount').addEventListener('click',async()=>{const b=$('createAccount');const {email,password}=credentials();if(!email||!password)return message('Enter an email address and choose a password.');if(password.length<6)return message('Choose a password with at least 6 characters.');busy(b,true);try{await auth.createUserWithEmailAndPassword(email,password);message('Your OCF account has been created.',true)}catch(e){message(explain(e))}finally{busy(b,false)}});
+$('resetPassword').addEventListener('click',async()=>{const email=$('email').value.trim();if(!email)return message('Enter your email address first, then tap Forgot password?');try{await auth.sendPasswordResetEmail(email);message('If an email/password account exists for that address, Firebase has sent a password-reset email. Check your inbox and spam folder.',true)}catch(e){message(explain(e))}});
+$('googleLogin').addEventListener('click',async()=>{const b=$('googleLogin');busy(b,true);const provider=new firebase.auth.GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});try{await auth.signInWithPopup(provider);message('Signed in with Google.',true)}catch(e){if(e.code==='auth/popup-blocked'||e.code==='auth/operation-not-supported-in-this-environment'){try{await auth.signInWithRedirect(provider);return}catch(re){message(explain(re))}}else{message(explain(e))}}finally{busy(b,false)}});
+$('signOut').addEventListener('click',async()=>{const b=$('signOut');busy(b,true);try{await auth.signOut();message('You have signed out.',true)}catch(e){message(explain(e))}finally{busy(b,false)}});
+auth.onAuthStateChanged(user=>{if(user){$('loginView').hidden=true;$('accountView').hidden=false;$('userName').textContent=user.displayName||'OCF player';$('userEmail').textContent=user.email||'Email not provided';$('providers').textContent='Sign-in method(s): '+(user.providerData.map(p=>p.providerId==='google.com'?'Google':p.providerId==='password'?'Email/password':p.providerId).join(', ')||'Unknown');}else{$('loginView').hidden=false;$('accountView').hidden=true;$('userName').textContent='OCF player';$('userEmail').textContent='';$('providers').textContent='';}});
+auth.getRedirectResult().catch(e=>message(explain(e)));
+</script></body></html>
