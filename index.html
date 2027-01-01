@@ -44,6 +44,13 @@ button.secondary{background:#26364d;border:1px solid #53647c}button:disabled{opa
 button.google{background:#f8fafc;color:#172033}
 footer{text-align:center;color:#8190a5;font-size:12px;padding:20px}
 @media(max-width:760px){.grid{grid-template-columns:1fr}main{margin-top:14px}.panel{padding:14px}}
+
+.clockrow{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+.clock{padding:12px;border-radius:12px;background:#1c293b;border:1px solid #52627a;text-align:center;font-size:clamp(22px,4vw,32px);font-weight:800;font-variant-numeric:tabular-nums}
+.clock.active{background:#e7edf6;color:#172033;border-color:#fff;box-shadow:0 0 0 2px #d5a63a}
+.clock small{display:block;font-size:11px;font-weight:600;opacity:.7;margin-bottom:3px}
+.online-controls{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+@media(max-width:480px){.online-controls{grid-template-columns:1fr}.clock{padding:9px}}
 </style>
 </head>
 <body>
@@ -76,6 +83,10 @@ footer{text-align:center;color:#8190a5;font-size:12px;padding:20px}
 <h2>Chess board</h2>
 <div class="row"><div><label>Game mode</label><select id="variant"><option value="standard">Standard Chess</option><option value="chess8">Chess8</option></select></div>
 <div><label>Chess8 bishop mode</label><select id="bishopMode"><option value="dark">Dark-square bishops</option><option value="light">Light-square bishops</option></select></div></div>
+<div class="status" id="variantBadge">Standard Chess</div><p class="muted" id="variantHelp">Standard rules.</p>
+<label>Time control</label>
+<select id="timeControl"><option value="300+0">5 minutes</option><option value="600+0">10 minutes</option><option value="180+2">3 minutes + 2 seconds</option><option value="900+10">15 minutes + 10 seconds</option></select>
+<div class="clockrow"><div class="clock" id="blackClock"><small>BLACK</small>5:00</div><div class="clock" id="whiteClock"><small>WHITE</small>5:00</div></div>
 <div id="board" aria-label="Chess board"></div>
 <div class="status" id="gameStatus">White to move.</div>
 <div class="row"><button id="newGame">New game</button><button id="undo" class="secondary">Undo move</button></div>
@@ -84,11 +95,11 @@ footer{text-align:center;color:#8190a5;font-size:12px;padding:20px}
 <div class="panel" style="margin:12px 0 0;padding:12px;background:#0b1423">
 <h3>Choose how to play</h3>
 <div class="row"><button id="localMode" class="secondary">Local</button><button id="botMode">Play AI bot</button></div>
-<div class="row"><button id="hostRoom">Create online room</button><button id="joinRoom" class="secondary">Join room</button></div>
+<div class="online-controls"><button id="hostRoom">Create private room</button><button id="joinRoom" class="secondary">Join by code</button><button id="matchmake">Find opponent</button><button id="cancelOnline" class="secondary">Leave online</button></div>
 <label>Room code</label><input id="roomCode" maxlength="8" placeholder="Enter your friend's code" autocomplete="off">
 <div class="muted" id="roomStatus">Create a room and share its code, or enter a friend's code.</div>
 </div>
-<p class="muted">Online rooms use Firebase Firestore for real-time move sync and room-code matchmaking. This is not a direct WebRTC peer-to-peer connection.</p>
+<p class="muted">Private rooms and matchmaking use WebRTC data channels for game moves, with Firebase Firestore used only for room discovery and connection signalling.</p>
 </section>
 <aside class="panel">
 <h2>Game information</h2>
@@ -122,18 +133,66 @@ function rankFor(elo){let r="No rank yet";for(const [n,v] of rankLadder)if(elo>=
 function refreshProfile(){say('standardElo',profile.standardElo);say('chess8Elo',profile.chess8Elo);say('standardRank',rankFor(profile.standardElo));say('chess8Rank',rankFor(profile.chess8Elo))}
 function squareColor(file,rank){return ((file.charCodeAt(0)-97)+(Number(rank)-1))%2===0?'dark':'light'}
 function chess8Allowed(move){
+ // Chess8 keeps the normal 8x8 board and chess.js king-safety rules,
+ // but applies OCF's existing variant restrictions to every move source:
+ // no castling, and only the selected square-colour bishop may move.
  if(currentVariant()!=='chess8')return true;
  if(move.flags.includes('k')||move.flags.includes('q'))return false;
- // A pawn on the specified back-rank squares cannot double-step.
- if(move.piece==='p' && (['1','8'].includes(move.from[1])) && Math.abs(Number(move.to[1])-Number(move.from[1]))===2)return false;
+ // Preserve the original Chess8 restriction on a two-square pawn move from rank 1 or 8.
+ if(move.piece==='p'&&['1','8'].includes(move.from[1])&&Math.abs(Number(move.to[1])-Number(move.from[1]))===2)return false;
  if(move.piece==='b'){
    const wanted=$('bishopMode').value;
    if(squareColor(move.from[0],move.from[1])!==wanted)return false;
  }
  return true;
 }
+function legalMoves(square){
+ return game.moves({square,verbose:true}).filter(chess8Allowed);
+}
+function variantLabel(){return currentVariant()==='chess8'?'Chess8 · '+($('bishopMode').value==='dark'?'Dark-square bishops':'Light-square bishops'):'Standard Chess';}
 let lastMove=null, playMode='local', roomRef=null, roomUnsub=null, roomSide=null, syncing=false, botBusy=false;
 let gameHistory=[];
+let clockState={w:300,b:300,increment:0,running:false,last:0,interval:null,flagged:false};
+let peer=null,dataChannel=null,signalUnsub=null,iceUnsub=null,onlineCode=null,onlineHost=false,matchmaking=false;
+let sentCandidateIds=new Set(),receivedCandidateIds=new Set(),pendingRemoteIce=[];
+
+function parseTimeControl(){
+ const [base,inc]=($('timeControl').value||'300+0').split('+').map(Number);
+ return {base:base||300,increment:inc||0};
+}
+function fmtTime(n){n=Math.max(0,Math.ceil(n));return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')}
+function stopClock(){if(clockState.interval){clearInterval(clockState.interval);clockState.interval=null}clockState.running=false}
+function resetClock(){
+ stopClock();const tc=parseTimeControl();clockState={w:tc.base,b:tc.base,increment:tc.increment,running:false,last:0,interval:null,flagged:false};updateClockDisplay();
+}
+function updateClockDisplay(){
+ if(!$('whiteClock'))return;
+ $('whiteClock').innerHTML='<small>WHITE</small>'+fmtTime(clockState.w);
+ $('blackClock').innerHTML='<small>BLACK</small>'+fmtTime(clockState.b);
+ $('whiteClock').classList.toggle('active',clockState.running&&game.turn()==='w');
+ $('blackClock').classList.toggle('active',clockState.running&&game.turn()==='b');
+}
+function startClock(){
+ if(clockState.flagged||game.game_over())return;
+ if(!clockState.running){
+  clockState.running=true;clockState.last=Date.now();
+  clockState.interval=setInterval(()=>{
+   if(!clockState.running)return;
+   const now=Date.now(),elapsed=(now-clockState.last)/1000;clockState.last=now;
+   const key=game.turn();clockState[key]=Math.max(0,clockState[key]-elapsed);
+   if(clockState[key]<=0){
+    clockState.flagged=true;stopClock();
+    const winner=key==='w'?'Black':'White';say('gameStatus',winner+' wins on time.');
+    addHistory(winner+' wins on time');sendOnlineState('timeout');
+   }
+   updateClockDisplay();
+  },100);
+ }
+}
+function clockAfterMove(colorMoved){
+ if(clockState.running&&!clockState.flagged)clockState[colorMoved]+=clockState.increment;
+ updateClockDisplay();
+}
 function render(){
  const board=$('board');board.innerHTML='';const b=game.board();
  for(let ri=0;ri<8;ri++)for(let fi=0;fi<8;fi++){
@@ -153,6 +212,9 @@ function render(){
  if(playMode==='online'&&roomSide)st+=' · You are '+(roomSide==='w'?'White':'Black');
  if(playMode==='bot')st+=' · You are White';
  say('gameStatus',st);
+ say('variantBadge',variantLabel());
+ say('variantHelp',currentVariant()==='chess8'?'Chess8 rules active: castling is disabled. Only bishops on the selected square colour can move. All other legal chess rules remain enforced.':'Standard Chess rules active.');
+ updateClockDisplay();
  say('moveList',moves.length?moves.map((m,i)=>(i%2===0?Math.floor(i/2)+1+'. ':'')+m).join(' '):'Moves will appear here.');
 }
 function addHistory(result){
@@ -169,31 +231,30 @@ function tapSquare(sq){
   const chosen=legal.find(m=>m.to===sq);
   if(chosen){
    let move;try{move=game.move({from:selected,to:sq,promotion:'q'})}catch(e){}
-   if(move){moves.push(move.san);lastMove=move;selected=null;legal=[];render();afterMove();return}
+   if(move){clockAfterMove(move.color);moves.push(move.san);lastMove=move;selected=null;legal=[];startClock();render();afterMove();return}
   }
  }
  if(p&&p.color===game.turn()){
-  selected=sq;legal=game.moves({square:sq,verbose:true}).filter(chess8Allowed);
+  selected=sq;legal=legalMoves(sq);
  }else{selected=null;legal=[]}
  render();
 }
 function afterMove(){
  if(game.game_over()){
+  stopClock();
   const result=game.in_checkmate()?(game.turn()==='w'?'Black wins':'White wins'):game.in_stalemate()?'Stalemate':'Draw';
   addHistory(result);
  }
- if(playMode==='online'&&roomRef&&!syncing){
-  roomRef.set({fen:game.fen(),moves:moves,lastMove:lastMove||null,variant:currentVariant(),bishopMode:$('bishopMode').value,updatedAt:firebase.firestore.FieldValue.serverTimestamp(),status:game.game_over()?'finished':'playing'},{merge:true}).catch(e=>say('roomStatus','Sync error: '+e.message));
- }
+ if(playMode==='online'&&roomRef&&!syncing)sendOnlineState('move');
  if(playMode==='bot'&&game.turn()==='b'&&!game.game_over())setTimeout(botMove,250);
 }
-function resetGame(){game=new Chess();selected=null;legal=[];moves=[];lastMove=null;render()}
+function resetGame(){game=new Chess();selected=null;legal=[];moves=[];lastMove=null;resetClock();render()}
 $('newGame').onclick=resetGame;
-$('undo').onclick=()=>{const m=game.undo();if(m){moves.pop();selected=null;legal=[];render()}};
+$('undo').onclick=()=>{if(playMode==='online')return say('gameStatus','Undo is disabled in online games.');const m=game.undo();if(m){moves.pop();selected=null;legal=[];render()}};
 $('flip').onclick=()=>{flipped=!flipped;render()};
-$('resign').onclick=()=>{const winner=game.turn()==='w'?'Black':'White';say('gameStatus',(game.turn()==='w'?'White':'Black')+' resigns. '+winner+' wins.');addHistory(winner+' wins by resignation');selected=null;legal=[];if(roomRef)roomRef.set({status:'finished'},{merge:true});};
-$('variant').onchange=()=>{resetGame();say('gameStatus',currentVariant()==='chess8'?'Chess8 selected. Choose the bishop square-colour mode.':'Standard Chess selected.')};
-$('bishopMode').onchange=()=>{selected=null;legal=[];render()};
+$('resign').onclick=()=>{stopClock();const winner=game.turn()==='w'?'Black':'White';say('gameStatus',(game.turn()==='w'?'White':'Black')+' resigns. '+winner+' wins.');addHistory(winner+' wins by resignation');selected=null;legal=[];if(roomRef)roomRef.set({status:'finished'},{merge:true});};
+$('variant').onchange=()=>{resetGame();say('gameStatus',currentVariant()==='chess8'?'Chess8 active: castling is disabled and the selected bishop colour controls bishop moves.':'Standard Chess selected.');say('variantBadge',variantLabel())};
+$('bishopMode').onchange=()=>{selected=null;legal=[];render();if(playMode==='online'&&roomRef)sendOnlineState('sync')};
 
 // Lightweight minimax opponent. The existing chess.js legality engine and Chess8
 // move filter remain authoritative; the bot only evaluates legal positions.
@@ -213,42 +274,123 @@ function botMove(){
  if(playMode!=='bot'||game.turn()!=='b'||game.game_over())return;
  botBusy=true;let candidates=game.moves({verbose:true}).filter(chess8Allowed),best=Infinity,chosen=null;
  for(const m of candidates){game.move({from:m.from,to:m.to,promotion:'q'});let score=botSearch(game,1,-Infinity,Infinity,true);game.undo();score+=Math.random()*5;if(score<best){best=score;chosen=m}}
- if(chosen){const played=game.move({from:chosen.from,to:chosen.to,promotion:'q'});moves.push(played.san);lastMove=played}
+ if(chosen){const played=game.move({from:chosen.from,to:chosen.to,promotion:'q'});clockAfterMove(played.color);moves.push(played.san);lastMove=played}
  botBusy=false;selected=null;legal=[];render();afterMove();
 }
 $('localMode').onclick=()=>{leaveRoom();playMode='local';resetGame();say('playMode','Local two-sided practice game');say('opponentInfo','Local two-sided practice')};
 $('botMode').onclick=()=>{leaveRoom();playMode='bot';resetGame();say('playMode','Playing against OCF AI · You are White');say('opponentInfo','OCF minimax chess bot');};
-function leaveRoom(){if(roomUnsub){roomUnsub();roomUnsub=null}roomRef=null;roomSide=null}
+
+function sendSignalStatus(msg){say('roomStatus',msg)}
+function sendOnlineState(type='move'){
+ const payload={type,fen:game.fen(),moves,lastMove,variant:currentVariant(),bishopMode:$('bishopMode').value,
+  clocks:{w:clockState.w,b:clockState.b,increment:clockState.increment},status:game.game_over()?'finished':'playing'};
+ if(dataChannel&&dataChannel.readyState==='open'){try{dataChannel.send(JSON.stringify(payload))}catch(e){sendSignalStatus('Connection send failed: '+e.message)}}
+ else if(roomRef){roomRef.set({state:payload,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true}).catch(()=>{})}
+}
+function applyOnlineState(d){
+ if(!d||!d.fen)return;
+ syncing=true;
+ try{
+  if(d.variant)$('variant').value=d.variant;
+  if(d.bishopMode)$('bishopMode').value=d.bishopMode;
+  game=new Chess(d.fen);moves=d.moves||[];lastMove=d.lastMove||null;
+  if(d.clocks){clockState.w=d.clocks.w;clockState.b=d.clocks.b;clockState.increment=d.clocks.increment||0}
+  selected=null;legal=[];render();
+  if(game.game_over()||d.status==='finished')stopClock();else if(playMode==='online')startClock();
+ }catch(e){sendSignalStatus('Received invalid game state.')}
+ finally{syncing=false}
+}
+function closePeer(){
+ if(dataChannel){try{dataChannel.close()}catch(e){}dataChannel=null}
+ if(peer){try{peer.close()}catch(e){}peer=null}
+ if(signalUnsub){signalUnsub();signalUnsub=null}
+ if(iceUnsub){iceUnsub();iceUnsub=null}
+}
+function leaveRoom(){
+ closePeer();roomRef=null;roomSide=null;onlineCode=null;onlineHost=false;matchmaking=false;
+}
 function roomCode(){return Math.random().toString(36).slice(2,8).toUpperCase()}
+function attachDataChannel(ch){
+ dataChannel=ch;
+ ch.onopen=()=>{sendSignalStatus('WebRTC connected. You are '+(roomSide==='w'?'White':'Black')+'.');say('opponentInfo','Opponent connected · WebRTC');startClock();sendOnlineState('sync');};
+ ch.onmessage=e=>{try{const d=JSON.parse(e.data);if(d.type==='move'||d.type==='sync'||d.type==='timeout'){applyOnlineState(d);if(d.type==='timeout')say('gameStatus','Opponent won on time.')}}catch(err){}};
+ ch.onclose=()=>sendSignalStatus('Peer connection closed.');
+ ch.onerror=()=>sendSignalStatus('WebRTC data channel error.');
+}
+async function createPeer(code,isHost){
+ closePeer();onlineCode=code;onlineHost=isHost;peer=new RTCPeerConnection({iceServers:[
+  {urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}
+ ]});
+ const candidatesRef=db.collection('ocfRooms').doc(code).collection(isHost?'hostIce':'guestIce');
+ peer.onicecandidate=e=>{if(e.candidate)candidatesRef.add(e.candidate.toJSON()).catch(()=>{})};
+ const remoteIceRef=db.collection('ocfRooms').doc(code).collection(isHost?'guestIce':'hostIce');
+ iceUnsub=remoteIceRef.onSnapshot(snap=>snap.docChanges().forEach(change=>{
+  if(change.type==='added'&&!receivedCandidateIds.has(change.doc.id)){
+   receivedCandidateIds.add(change.doc.id);
+   const candidate=new RTCIceCandidate(change.doc.data());
+   if(peer.remoteDescription)peer.addIceCandidate(candidate).catch(()=>{});
+   else pendingRemoteIce.push(candidate);
+  }
+ }));
+ if(isHost){
+  attachDataChannel(peer.createDataChannel('ocf-game',{ordered:true}));
+  const offer=await peer.createOffer();await peer.setLocalDescription(offer);
+  await db.collection('ocfRooms').doc(code).set({offer:{type:offer.type,sdp:offer.sdp}},{merge:true});
+  signalUnsub=db.collection('ocfRooms').doc(code).onSnapshot(async snap=>{
+   const d=snap.data();if(d&&d.answer&&!peer.currentRemoteDescription){
+    try{await peer.setRemoteDescription(new RTCSessionDescription(d.answer));for(const c of pendingRemoteIce.splice(0))await peer.addIceCandidate(c)}catch(e){sendSignalStatus('Could not accept answer: '+e.message)}
+   }
+  });
+ }else{
+  peer.ondatachannel=e=>attachDataChannel(e.channel);
+  const roomSnap=await db.collection('ocfRooms').doc(code).get(),offer=roomSnap.data().offer;
+  await peer.setRemoteDescription(new RTCSessionDescription(offer));for(const c of pendingRemoteIce.splice(0))await peer.addIceCandidate(c);
+  const answer=await peer.createAnswer();await peer.setLocalDescription(answer);
+  await db.collection('ocfRooms').doc(code).set({answer:{type:answer.type,sdp:answer.sdp}},{merge:true});
+ }
+ peer.onconnectionstatechange=()=>{if(peer.connectionState==='connected')sendSignalStatus('Connected directly with WebRTC.');if(['failed','disconnected'].includes(peer.connectionState))sendSignalStatus('Connection interrupted. Check network/firewall and retry.');};
+}
 async function createRoom(){
- if(!user)return say('roomStatus','Sign in first to create an online room.');
- leaveRoom();const code=roomCode();roomRef=db.collection('ocfRooms').doc(code);roomSide='w';playMode='online';resetGame();
- try{await roomRef.set({host:user.uid,guest:null,fen:game.fen(),moves:[],variant:currentVariant(),status:'waiting',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
- $('roomCode').value=code;say('roomStatus','Room created. Share code '+code+' with your opponent. Waiting for player 2…');say('playMode','Online room '+code);say('opponentInfo','Waiting for opponent');listenRoom()}
- catch(e){say('roomStatus','Could not create room: '+e.message)}
+ if(!user)return sendSignalStatus('Sign in first to create an online room.');
+ leaveRoom();const code=roomCode();roomSide='w';playMode='online';resetGame();
+ roomRef=db.collection('ocfRooms').doc(code);
+ try{
+  await roomRef.set({host:user.uid,guest:null,code,variant:currentVariant(),bishopMode:$('bishopMode').value,status:'waiting',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+  $('roomCode').value=code;say('playMode','Private WebRTC room · '+code);say('opponentInfo','Waiting for opponent');sendSignalStatus('Room '+code+' created. Share the code, then wait for your opponent.');
+  await createPeer(code,true);
+ }catch(e){sendSignalStatus('Could not create room: '+e.message)}
 }
 async function joinRoom(){
- if(!user)return say('roomStatus','Sign in first to join an online room.');
- const code=$('roomCode').value.trim().toUpperCase();if(!/^[A-Z0-9]{6}$/.test(code))return say('roomStatus','Enter a valid 6-character room code.');
+ if(!user)return sendSignalStatus('Sign in first to join an online room.');
+ const code=$('roomCode').value.trim().toUpperCase();if(!/^[A-Z0-9]{6}$/.test(code))return sendSignalStatus('Enter a valid 6-character room code.');
  leaveRoom();roomRef=db.collection('ocfRooms').doc(code);
- try{const snap=await roomRef.get();if(!snap.exists)return say('roomStatus','Room not found. Check the code.');
- const d=snap.data();if(d.host===user.uid)return say('roomStatus','You created this room; wait for another player.');
- if(d.guest&&d.guest!==user.uid)return say('roomStatus','This room already has two players.');
- await roomRef.update({guest:user.uid,status:'playing'});roomSide='b';playMode='online';$('variant').value=d.variant||'standard';$('bishopMode').value=d.bishopMode||'dark';game=new Chess(d.fen||undefined);moves=d.moves||[];lastMove=null;render();say('roomStatus','Joined room '+code+'. You are Black.');say('playMode','Online room '+code);say('opponentInfo','Playing against room host');listenRoom()}
- catch(e){say('roomStatus','Could not join room: '+e.message)}
+ try{
+  const snap=await roomRef.get();if(!snap.exists)return sendSignalStatus('Room not found. Check the code.');
+  const d=snap.data();if(d.host===user.uid)return sendSignalStatus('You created this room; wait for another player.');
+  if(d.guest&&d.guest!==user.uid)return sendSignalStatus('This room already has two players.');
+  await roomRef.update({guest:user.uid,status:'connecting'});roomSide='b';playMode='online';
+  $('variant').value=d.variant||'standard';$('bishopMode').value=d.bishopMode||'dark';resetGame();
+  say('playMode','Private WebRTC room · '+code);say('opponentInfo','Connecting to room host');sendSignalStatus('Joining room '+code+'…');
+  await createPeer(code,false);
+ }catch(e){sendSignalStatus('Could not join room: '+e.message)}
 }
-function listenRoom(){
- if(!roomRef)return;roomUnsub=roomRef.onSnapshot(snap=>{
-  if(!snap.exists)return;const d=snap.data();
-  if(d.guest&&d.host&&d.status==='waiting')roomRef.update({status:'playing'}).catch(()=>{});
-  if(d.fen&&d.fen!==game.fen()){
-   syncing=true;try{game=new Chess(d.fen);moves=d.moves||[];lastMove=d.lastMove||null;selected=null;legal=[];render()}finally{syncing=false}
-  }
-  if(d.status==='finished')say('roomStatus','Game finished.');
-  else if(d.guest)say('roomStatus','Opponent connected. Room code: '+$('roomCode').value);
- });
+async function matchmake(){
+ if(!user)return sendSignalStatus('Sign in first to find an opponent.');
+ leaveRoom();playMode='online';matchmaking=true;sendSignalStatus('Searching for an opponent…');
+ try{
+  const waiting=await db.collection('ocfRooms').where('status','==','waiting').limit(20).get();
+  const available=waiting.docs.find(d=>d.data().public===true&&d.data().host!==user.uid&&!d.data().guest);
+  if(available){$('roomCode').value=available.id;await joinRoom();return}
+  const code=roomCode();roomRef=db.collection('ocfRooms').doc(code);roomSide='w';resetGame();
+  await roomRef.set({host:user.uid,guest:null,code,public:true,variant:currentVariant(),bishopMode:$('bishopMode').value,status:'waiting',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+  $('roomCode').value=code;say('playMode','Matchmaking · '+code);say('opponentInfo','Waiting in matchmaking queue');
+  await createPeer(code,true);
+ }catch(e){sendSignalStatus('Matchmaking unavailable: '+e.message)}
 }
 $('hostRoom').onclick=createRoom;$('joinRoom').onclick=joinRoom;
+$('matchmake').onclick=matchmake;
+$('cancelOnline').onclick=()=>{leaveRoom();playMode='local';stopClock();say('playMode','Local practice game');say('opponentInfo','Local two-sided practice');sendSignalStatus('Left online play.');render()};
+$('timeControl').onchange=resetClock;
 function authMessage(t){say('authStatus',t)}
 $('emailLogin').onclick=async()=>{try{await auth.signInWithEmailAndPassword($('email').value.trim(),$('password').value);authMessage('Signed in.')}catch(e){authMessage(e.message)}};
 $('createAccount').onclick=async()=>{try{await auth.createUserWithEmailAndPassword($('email').value.trim(),$('password').value);authMessage('Account created.')}catch(e){authMessage(e.message)}};
