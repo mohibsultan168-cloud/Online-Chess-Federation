@@ -16,11 +16,23 @@ h2{font-size:19px;margin:0 0 12px}h3{font-size:15px;margin:0 0 8px;color:#dbeafe
 .muted,.hint{color:#aab7ca;font-size:13px;line-height:1.5}
 input,select{width:100%;padding:12px;border-radius:9px;border:1px solid #46566d;background:#0b1423;color:white;font-size:15px}
 label{display:block;font-size:13px;color:#cbd5e1;margin:10px 0 5px}
-button{border:0;border-radius:9px;padding:11px 14px;background:#8b2635;color:#fff;font-weight:700;cursor:pointer;margin:5px 4px 5px 0}
+button{border:0;border-radius:9px;padding:11px 14px;background:#8b2635;color:#fff;font-weight:700;cursor:pointer;margin:5px 4px 5px 0;transition:transform .14s,filter .14s,box-shadow .14s}
+button:hover{filter:brightness(1.12);transform:translateY(-1px)}button:active{transform:scale(.97)}
 button.secondary{background:#26364d;border:1px solid #53647c}button:disabled{opacity:.5}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>*{flex:1;min-width:130px}
 .grid{display:grid;grid-template-columns:minmax(280px,520px) minmax(240px,1fr);gap:16px;align-items:start}
-#board{width:min(100%,520px);aspect-ratio:1;display:grid;grid-template-columns:repeat(8,1fr);border:5px solid #26364d;border-radius:8px;overflow:hidden;margin:auto;touch-action:manipulation}
+#board{width:min(100%, min(72vh,600px));aspect-ratio:1;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-template-rows:repeat(8,minmax(0,1fr));border:7px solid #26364d;border-radius:12px;overflow:hidden;margin:auto;touch-action:manipulation;box-shadow:0 18px 45px #0006}
+.sq{min-width:0;min-height:0;display:grid;place-items:center;position:relative;font-size:clamp(28px,6.8vw,58px);line-height:1;cursor:pointer;user-select:none;transition:background .16s}
+.light{background:#eeeed2;color:#18202d}.dark{background:#769656;color:#18202d}
+.piece{z-index:1;filter:drop-shadow(0 2px 1px #0005);transition:transform .14s;display:block}.sq:hover .piece{transform:scale(1.08)}
+.sq.last{background:#f6f669!important}.sq.selected{outline:4px solid #f5c542;outline-offset:-4px;z-index:2}
+.sq.legal:after{content:"";width:23%;height:23%;border-radius:50%;background:#203b28a8;position:absolute}
+.sq.capture:after{content:"";position:absolute;inset:3px;border:5px solid #203b28a8;border-radius:50%}
+.sq.just-moved .piece{animation:piecePop .18s ease-out}
+@keyframes piecePop{0%{transform:scale(.72)}100%{transform:scale(1)}}
+@keyframes boardIn{from{opacity:.65;transform:scale(.985)}to{opacity:1;transform:scale(1)}}
+#board{animation:boardIn .22s ease-out}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
 .sq{display:grid;place-items:center;position:relative;font-size:clamp(24px,6vw,48px);cursor:pointer;user-select:none}
 .light{background:#e6d7b9;color:#18202d}.dark{background:#718096;color:#18202d}
 .sq.selected{outline:4px solid #fbbf24;outline-offset:-4px}.sq.legal:after{content:"";width:22%;height:22%;border-radius:50%;background:#163b2a99;position:absolute}
@@ -68,12 +80,22 @@ footer{text-align:center;color:#8190a5;font-size:12px;padding:20px}
 <div class="status" id="gameStatus">White to move.</div>
 <div class="row"><button id="newGame">New game</button><button id="undo" class="secondary">Undo move</button></div>
 <div class="row"><button id="flip" class="secondary">Flip board</button><button id="resign" class="secondary">Resign</button></div>
-<p class="muted">This board is a local two-sided practice game. It does not yet connect you to a live opponent.</p>
+<div class="status" id="playMode">Local practice game</div>
+<div class="panel" style="margin:12px 0 0;padding:12px;background:#0b1423">
+<h3>Choose how to play</h3>
+<div class="row"><button id="localMode" class="secondary">Local</button><button id="botMode">Play AI bot</button></div>
+<div class="row"><button id="hostRoom">Create online room</button><button id="joinRoom" class="secondary">Join room</button></div>
+<label>Room code</label><input id="roomCode" maxlength="8" placeholder="Enter your friend's code" autocomplete="off">
+<div class="muted" id="roomStatus">Create a room and share its code, or enter a friend's code.</div>
+</div>
+<p class="muted">Online rooms use Firebase Firestore for real-time move sync and room-code matchmaking. This is not a direct WebRTC peer-to-peer connection.</p>
 </section>
 <aside class="panel">
 <h2>Game information</h2>
 <p class="muted">Select a piece, then select a highlighted destination. Legal chess moves, check, checkmate, stalemate and promotion are handled by the chess rules library.</p>
 <div class="status" id="moveList">Moves will appear here.</div>
+<h3>Game history</h3><div class="status" id="historyList">Completed games will appear here.</div>
+<h3>Opponent</h3><div class="status" id="opponentInfo">Local two-sided practice</div>
 <h3>OCF rank ladder</h3>
 <div class="muted">Apprentice — 250<br>Guard — 500<br>Archer — 750<br>Charger — 1000<br>Leader — 1500<br>King — 2250<br>Master — 2750<br>Nation Master — 3000<br>Global Master — 3500<br>Honored One — 4750</div>
 <p class="muted">Standard Chess and Chess8 ratings/ranks are separate. Reaching a threshold does not automatically award a rank: cheating checks must happen first. A rank may be revoked for cheating, including down to NONE.</p>
@@ -110,32 +132,44 @@ function chess8Allowed(move){
  }
  return true;
 }
+let lastMove=null, playMode='local', roomRef=null, roomUnsub=null, roomSide=null, syncing=false, botBusy=false;
+let gameHistory=[];
 function render(){
  const board=$('board');board.innerHTML='';const b=game.board();
  for(let ri=0;ri<8;ri++)for(let fi=0;fi<8;fi++){
-  const rank=flipped?ri+1:8-ri, file=String.fromCharCode(97+(flipped?7-fi:fi)), piece=b[8-rank][fi===-1?0:(flipped?7-fi:fi)];
+  const rank=flipped?ri+1:8-ri, file=String.fromCharCode(97+(flipped?7-fi:fi));
   const sq=file+rank, div=document.createElement('div');div.className='sq '+squareColor(file,rank);div.dataset.square=sq;
   if(selected===sq)div.classList.add('selected');
+  if(lastMove&&(lastMove.from===sq||lastMove.to===sq))div.classList.add('last');
   const lm=legal.find(x=>x.to===sq);if(lm)div.classList.add(lm.captured?'capture':'legal');
   const p=game.get(sq);if(p){const span=document.createElement('span');span.className='piece';span.textContent=glyph[p.color+p.type];div.appendChild(span)}
-  const sm=document.createElement('small');sm.textContent=sq;div.appendChild(sm);
+  const sm=document.createElement('small');sm.textContent=(fi===0?rank:'')+(ri===7?file:'');div.appendChild(sm);
   div.addEventListener('click',()=>tapSquare(sq));board.appendChild(div);
  }
  const side=game.turn()==='w'?'White':'Black';
  let st=game.in_check()?'Check! ':'';
  if(game.game_over())st=game.in_checkmate()?'Checkmate. '+(game.turn()==='w'?'Black':'White')+' wins.':game.in_stalemate()?'Draw by stalemate.':'Game over.';
  else st+=side+' to move.';
+ if(playMode==='online'&&roomSide)st+=' · You are '+(roomSide==='w'?'White':'Black');
+ if(playMode==='bot')st+=' · You are White';
  say('gameStatus',st);
  say('moveList',moves.length?moves.map((m,i)=>(i%2===0?Math.floor(i/2)+1+'. ':'')+m).join(' '):'Moves will appear here.');
 }
+function addHistory(result){
+ const item={date:new Date().toLocaleString(),variant:currentVariant(),result,moves:moves.join(' ')};
+ gameHistory.unshift(item);gameHistory=gameHistory.slice(0,20);
+ say('historyList',gameHistory.map(x=>x.date+' · '+x.variant+' · '+x.result+' · '+x.moves).join('\n'));
+ if(user)db.collection('players').doc(user.uid).collection('history').add({...item,createdAt:firebase.firestore.FieldValue.serverTimestamp()}).catch(()=>{});
+}
 function tapSquare(sq){
+ if(playMode==='online'&&roomSide!==game.turn())return;
+ if(playMode==='bot'&&(game.turn()==='b'||botBusy))return;
  const p=game.get(sq);
  if(selected){
   const chosen=legal.find(m=>m.to===sq);
   if(chosen){
-   let move;
-   try{move=game.move({from:selected,to:sq,promotion:'q'})}catch(e){}
-   if(move){moves.push(move.san);selected=null;legal=[];render();return}
+   let move;try{move=game.move({from:selected,to:sq,promotion:'q'})}catch(e){}
+   if(move){moves.push(move.san);lastMove=move;selected=null;legal=[];render();afterMove();return}
   }
  }
  if(p&&p.color===game.turn()){
@@ -143,13 +177,78 @@ function tapSquare(sq){
  }else{selected=null;legal=[]}
  render();
 }
-function resetGame(){game=new Chess();selected=null;legal=[];moves=[];render()}
+function afterMove(){
+ if(game.game_over()){
+  const result=game.in_checkmate()?(game.turn()==='w'?'Black wins':'White wins'):game.in_stalemate()?'Stalemate':'Draw';
+  addHistory(result);
+ }
+ if(playMode==='online'&&roomRef&&!syncing){
+  roomRef.set({fen:game.fen(),moves:moves,lastMove:lastMove||null,variant:currentVariant(),bishopMode:$('bishopMode').value,updatedAt:firebase.firestore.FieldValue.serverTimestamp(),status:game.game_over()?'finished':'playing'},{merge:true}).catch(e=>say('roomStatus','Sync error: '+e.message));
+ }
+ if(playMode==='bot'&&game.turn()==='b'&&!game.game_over())setTimeout(botMove,250);
+}
+function resetGame(){game=new Chess();selected=null;legal=[];moves=[];lastMove=null;render()}
 $('newGame').onclick=resetGame;
 $('undo').onclick=()=>{const m=game.undo();if(m){moves.pop();selected=null;legal=[];render()}};
 $('flip').onclick=()=>{flipped=!flipped;render()};
-$('resign').onclick=()=>{say('gameStatus',(game.turn()==='w'?'White':'Black')+' resigns. Practice game ended.');selected=null;legal=[]};
+$('resign').onclick=()=>{const winner=game.turn()==='w'?'Black':'White';say('gameStatus',(game.turn()==='w'?'White':'Black')+' resigns. '+winner+' wins.');addHistory(winner+' wins by resignation');selected=null;legal=[];if(roomRef)roomRef.set({status:'finished'},{merge:true});};
 $('variant').onchange=()=>{resetGame();say('gameStatus',currentVariant()==='chess8'?'Chess8 selected. Choose the bishop square-colour mode.':'Standard Chess selected.')};
 $('bishopMode').onchange=()=>{selected=null;legal=[];render()};
+
+// Lightweight minimax opponent. The existing chess.js legality engine and Chess8
+// move filter remain authoritative; the bot only evaluates legal positions.
+const pieceValue={p:100,n:320,b:330,r:500,q:900,k:20000};
+function evaluatePosition(ch){
+ let score=0,board=ch.board();
+ for(let r=0;r<8;r++)for(let f=0;f<8;f++){const p=board[r][f];if(!p)continue;let v=pieceValue[p.type];let center=3.5-Math.abs(3.5-f)+3.5-Math.abs(3.5-r);if(p.type==='p')v+=(p.color==='w'?(6-r): (r-1))*7;if(['n','b'].includes(p.type))v+=center*7;score+=(p.color==='w'?1:-1)*v}
+ return score;
+}
+function botSearch(ch,depth,alpha,beta,maximizing){
+ if(depth===0||ch.game_over())return evaluatePosition(ch);
+ let ms=ch.moves({verbose:true}).filter(chess8Allowed);if(!ms.length)return evaluatePosition(ch);
+ if(maximizing){let best=-Infinity;for(const m of ms){ch.move({from:m.from,to:m.to,promotion:'q'});best=Math.max(best,botSearch(ch,depth-1,alpha,beta,false));ch.undo();alpha=Math.max(alpha,best);if(beta<=alpha)break}return best}
+ let best=Infinity;for(const m of ms){ch.move({from:m.from,to:m.to,promotion:'q'});best=Math.min(best,botSearch(ch,depth-1,alpha,beta,true));ch.undo();beta=Math.min(beta,best);if(beta<=alpha)break}return best;
+}
+function botMove(){
+ if(playMode!=='bot'||game.turn()!=='b'||game.game_over())return;
+ botBusy=true;let candidates=game.moves({verbose:true}).filter(chess8Allowed),best=Infinity,chosen=null;
+ for(const m of candidates){game.move({from:m.from,to:m.to,promotion:'q'});let score=botSearch(game,1,-Infinity,Infinity,true);game.undo();score+=Math.random()*5;if(score<best){best=score;chosen=m}}
+ if(chosen){const played=game.move({from:chosen.from,to:chosen.to,promotion:'q'});moves.push(played.san);lastMove=played}
+ botBusy=false;selected=null;legal=[];render();afterMove();
+}
+$('localMode').onclick=()=>{leaveRoom();playMode='local';resetGame();say('playMode','Local two-sided practice game');say('opponentInfo','Local two-sided practice')};
+$('botMode').onclick=()=>{leaveRoom();playMode='bot';resetGame();say('playMode','Playing against OCF AI · You are White');say('opponentInfo','OCF minimax chess bot');};
+function leaveRoom(){if(roomUnsub){roomUnsub();roomUnsub=null}roomRef=null;roomSide=null}
+function roomCode(){return Math.random().toString(36).slice(2,8).toUpperCase()}
+async function createRoom(){
+ if(!user)return say('roomStatus','Sign in first to create an online room.');
+ leaveRoom();const code=roomCode();roomRef=db.collection('ocfRooms').doc(code);roomSide='w';playMode='online';resetGame();
+ try{await roomRef.set({host:user.uid,guest:null,fen:game.fen(),moves:[],variant:currentVariant(),status:'waiting',createdAt:firebase.firestore.FieldValue.serverTimestamp()});
+ $('roomCode').value=code;say('roomStatus','Room created. Share code '+code+' with your opponent. Waiting for player 2…');say('playMode','Online room '+code);say('opponentInfo','Waiting for opponent');listenRoom()}
+ catch(e){say('roomStatus','Could not create room: '+e.message)}
+}
+async function joinRoom(){
+ if(!user)return say('roomStatus','Sign in first to join an online room.');
+ const code=$('roomCode').value.trim().toUpperCase();if(!/^[A-Z0-9]{6}$/.test(code))return say('roomStatus','Enter a valid 6-character room code.');
+ leaveRoom();roomRef=db.collection('ocfRooms').doc(code);
+ try{const snap=await roomRef.get();if(!snap.exists)return say('roomStatus','Room not found. Check the code.');
+ const d=snap.data();if(d.host===user.uid)return say('roomStatus','You created this room; wait for another player.');
+ if(d.guest&&d.guest!==user.uid)return say('roomStatus','This room already has two players.');
+ await roomRef.update({guest:user.uid,status:'playing'});roomSide='b';playMode='online';$('variant').value=d.variant||'standard';$('bishopMode').value=d.bishopMode||'dark';game=new Chess(d.fen||undefined);moves=d.moves||[];lastMove=null;render();say('roomStatus','Joined room '+code+'. You are Black.');say('playMode','Online room '+code);say('opponentInfo','Playing against room host');listenRoom()}
+ catch(e){say('roomStatus','Could not join room: '+e.message)}
+}
+function listenRoom(){
+ if(!roomRef)return;roomUnsub=roomRef.onSnapshot(snap=>{
+  if(!snap.exists)return;const d=snap.data();
+  if(d.guest&&d.host&&d.status==='waiting')roomRef.update({status:'playing'}).catch(()=>{});
+  if(d.fen&&d.fen!==game.fen()){
+   syncing=true;try{game=new Chess(d.fen);moves=d.moves||[];lastMove=d.lastMove||null;selected=null;legal=[];render()}finally{syncing=false}
+  }
+  if(d.status==='finished')say('roomStatus','Game finished.');
+  else if(d.guest)say('roomStatus','Opponent connected. Room code: '+$('roomCode').value);
+ });
+}
+$('hostRoom').onclick=createRoom;$('joinRoom').onclick=joinRoom;
 function authMessage(t){say('authStatus',t)}
 $('emailLogin').onclick=async()=>{try{await auth.signInWithEmailAndPassword($('email').value.trim(),$('password').value);authMessage('Signed in.')}catch(e){authMessage(e.message)}};
 $('createAccount').onclick=async()=>{try{await auth.createUserWithEmailAndPassword($('email').value.trim(),$('password').value);authMessage('Account created.')}catch(e){authMessage(e.message)}};
@@ -169,6 +268,7 @@ auth.onAuthStateChanged(async u=>{
   if(snap.exists){const d=snap.data();profile={standardElo:Number(d.standardElo??100),chess8Elo:Number(d.chess8Elo??100)};$('displayName').value=d.displayName||'';$('welcome').textContent='Welcome, '+(d.displayName||u.displayName||'player')}
   else{profile={standardElo:100,chess8Elo:100};await ref.set({displayName:u.displayName||'OCF player',standardElo:100,chess8Elo:100,createdAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});$('displayName').value=u.displayName||''}
   refreshProfile();
+  try{const hs=await ref.collection('history').orderBy('createdAt','desc').limit(20).get();gameHistory=hs.docs.map(x=>x.data());say('historyList',gameHistory.length?gameHistory.map(x=>(x.date||'')+' · '+x.variant+' · '+x.result+' · '+x.moves).join('\n'):'Completed games will appear here.')}catch(e){}
  }catch(e){say('profileStatus','Firestore setup needed: '+e.message+' Enable Cloud Firestore in Firebase Console and add the rules supplied with this file.')}
 });
 resetGame();
