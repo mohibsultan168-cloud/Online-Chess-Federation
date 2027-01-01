@@ -1,61 +1,176 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101827">
-<title>OCF | Account Access</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101827">
+<title>OCF | Online Chess Federation</title>
 <style>
-:root{font-family:Arial,Helvetica,sans-serif;color:#f8fafc;background:#0b1220;color-scheme:dark}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:22px 14px;background:radial-gradient(circle at top,#24334d 0,transparent 42%),#0b1220}.wrap{width:100%;max-width:480px}header{text-align:center;margin-bottom:22px}.mark{width:68px;height:68px;margin:0 auto 12px;border-radius:18px;display:grid;place-items:center;background:#17243a;border:1px solid #46536a;font-size:36px}h1{font-size:26px;margin:0}header p,.hint{color:#aab7ca;line-height:1.5}.card{background:#111c2d;border:1px solid #34445b;border-radius:18px;padding:23px;box-shadow:0 18px 55px #0005}h2{font-size:20px;margin:0 0 8px}.hint{font-size:14px;margin:0 0 18px}label{display:block;font-size:13px;color:#cbd5e1;margin:13px 0 6px}input{width:100%;padding:13px;border-radius:10px;border:1px solid #46566d;background:#0b1423;color:#fff;font-size:16px}button{width:100%;padding:13px 15px;border:0;border-radius:10px;background:#8b2635;color:#fff;font-weight:700;font-size:15px;margin-top:12px;cursor:pointer}button:hover{filter:brightness(1.12)}button.secondary{background:#26364d;border:1px solid #53647c}button.google{background:#f8fafc;color:#172033}button:disabled{opacity:.6;cursor:wait}.divider{display:flex;align-items:center;gap:12px;color:#8493a8;font-size:12px;margin:17px 0}.divider:before,.divider:after{content:"";height:1px;background:#3a4960;flex:1}.actions{display:flex;gap:10px}.actions button{flex:1}.status{min-height:22px;margin-top:13px;color:#fbbf24;font-size:13px;line-height:1.45;overflow-wrap:anywhere}.status.ok{color:#86efac}.account{display:none}.user{padding:14px;border:1px solid #34445b;border-radius:12px;background:#0b1423;margin:16px 0;overflow-wrap:anywhere}.small{font-size:12px;color:#9aa9bd;margin-top:6px}footer{text-align:center;color:#8190a5;font-size:12px;line-height:1.5;margin-top:17px}a{color:#bfdbfe}#loginView[hidden],#accountView[hidden]{display:none!important}@media(max-width:420px){.card{padding:18px}h1{font-size:23px}}
+:root{font-family:Inter,Arial,sans-serif;color:#f8fafc;background:#0b1220;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(circle at 15% 0,#26334b 0,transparent 35%),#0b1220}
+header{padding:20px 16px;text-align:center;border-bottom:1px solid #34445b;background:#101827dd}
+.logo{font-size:34px}h1{font-size:25px;margin:5px 0}header p{color:#aab7ca;margin:0;font-size:13px}
+main{max-width:1100px;margin:22px auto;padding:0 14px 40px}
+.panel{background:#111c2d;border:1px solid #34445b;border-radius:16px;padding:18px;margin-bottom:16px}
+h2{font-size:19px;margin:0 0 12px}h3{font-size:15px;margin:0 0 8px;color:#dbeafe}
+.muted,.hint{color:#aab7ca;font-size:13px;line-height:1.5}
+input,select{width:100%;padding:12px;border-radius:9px;border:1px solid #46566d;background:#0b1423;color:white;font-size:15px}
+label{display:block;font-size:13px;color:#cbd5e1;margin:10px 0 5px}
+button{border:0;border-radius:9px;padding:11px 14px;background:#8b2635;color:#fff;font-weight:700;cursor:pointer;margin:5px 4px 5px 0}
+button.secondary{background:#26364d;border:1px solid #53647c}button:disabled{opacity:.5}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>*{flex:1;min-width:130px}
+.grid{display:grid;grid-template-columns:minmax(280px,520px) minmax(240px,1fr);gap:16px;align-items:start}
+#board{width:min(100%,520px);aspect-ratio:1;display:grid;grid-template-columns:repeat(8,1fr);border:5px solid #26364d;border-radius:8px;overflow:hidden;margin:auto;touch-action:manipulation}
+.sq{display:grid;place-items:center;position:relative;font-size:clamp(24px,6vw,48px);cursor:pointer;user-select:none}
+.light{background:#e6d7b9;color:#18202d}.dark{background:#718096;color:#18202d}
+.sq.selected{outline:4px solid #fbbf24;outline-offset:-4px}.sq.legal:after{content:"";width:22%;height:22%;border-radius:50%;background:#163b2a99;position:absolute}
+.sq.capture:after{content:"";position:absolute;inset:4px;border:4px solid #9b2637;border-radius:50%}
+.piece{z-index:1;text-shadow:0 1px 2px #0004}.sq small{position:absolute;bottom:2px;left:3px;font-size:8px;opacity:.65}
+.status{padding:10px;border-radius:9px;background:#0b1423;border:1px solid #34445b;margin:10px 0;min-height:40px;font-size:13px}
+#loginPanel{max-width:480px;margin:30px auto}
+.hidden{display:none!important}.rank{color:#fbbf24;font-weight:700}
+button.google{background:#f8fafc;color:#172033}
+footer{text-align:center;color:#8190a5;font-size:12px;padding:20px}
+@media(max-width:760px){.grid{grid-template-columns:1fr}main{margin-top:14px}.panel{padding:14px}}
 </style>
 </head>
-<body><main class="wrap">
-<header><div class="mark" aria-hidden="true">♟</div><h1>Online Chess Federation</h1><p>Your OCF account</p></header>
-<section class="card" aria-live="polite">
-<div id="loginView">
-<h2>Welcome to OCF</h2><p class="hint">Sign in with your email and password, or continue with Google. New players can create an account below.</p>
-<label for="email">Email address</label><input id="email" type="email" autocomplete="email" placeholder="you@example.com">
-<label for="password">Password</label><input id="password" type="password" autocomplete="current-password" placeholder="Enter your password">
-<button id="emailLogin">Sign in with email</button>
-<div class="actions"><button id="createAccount" class="secondary" type="button">Create account</button><button id="resetPassword" class="secondary" type="button">Forgot password?</button></div>
-<div class="divider">OR</div><button id="googleLogin" class="google" type="button">Continue with Google</button>
-<p class="small">If you originally registered with Google, use the Google button. A Google-only account does not have an email/password login until one is linked.</p>
+<body>
+<header><div class="logo">♟</div><h1>Online Chess Federation</h1><p>Play • Improve • Earn your rank</p></header>
+<main>
+<section class="panel" id="loginPanel">
+<h2>Welcome to OCF</h2><p class="hint">Sign in or create your federation account.</p>
+<label>Email address</label><input id="email" type="email" autocomplete="email" placeholder="you@example.com">
+<label>Password</label><input id="password" type="password" autocomplete="current-password" placeholder="At least 6 characters">
+<div class="row"><button id="emailLogin">Sign in</button><button id="createAccount" class="secondary">Create account</button></div>
+<button id="googleLogin" class="google">Continue with Google</button>
+<button id="resetPassword" class="secondary">Forgot password?</button>
+<div id="authStatus" class="status" role="status"></div>
+<p class="muted">Use the same sign-in method you used when creating your account.</p>
+</section>
+
+<section id="app" class="hidden">
+<div class="panel">
+<div class="row"><div><h2 id="welcome">Welcome, player</h2><div class="muted" id="accountEmail"></div></div><div><button id="signOut" class="secondary">Sign out</button></div></div>
+<div class="row">
+<div><h3>Standard Chess Elo</h3><div class="rank" id="standardElo">100</div><div class="muted" id="standardRank">No rank yet</div></div>
+<div><h3>Chess8 Elo</h3><div class="rank" id="chess8Elo">100</div><div class="muted" id="chess8Rank">No rank yet</div></div>
 </div>
-<div id="accountView" hidden>
-<h2>You're signed in!</h2><p class="hint">Firebase Authentication has verified your OCF account.</p>
-<div class="user"><div class="small">Signed-in account</div><strong id="userName">OCF player</strong><div id="userEmail" class="small"></div><div id="providers" class="small"></div></div>
-<button id="signOut" type="button">Sign out</button>
+<label>OCF display name</label><div class="row"><input id="displayName" maxlength="24" placeholder="Choose a player name"><button id="saveProfile">Save profile</button></div>
+<div class="status" id="profileStatus"></div>
 </div>
-<div id="status" class="status" role="status" aria-live="polite"></div>
-</section><footer>OCF account access is powered by Firebase Authentication.</footer>
+
+<div class="grid">
+<section class="panel">
+<h2>Chess board</h2>
+<div class="row"><div><label>Game mode</label><select id="variant"><option value="standard">Standard Chess</option><option value="chess8">Chess8</option></select></div>
+<div><label>Chess8 bishop mode</label><select id="bishopMode"><option value="dark">Dark-square bishops</option><option value="light">Light-square bishops</option></select></div></div>
+<div id="board" aria-label="Chess board"></div>
+<div class="status" id="gameStatus">White to move.</div>
+<div class="row"><button id="newGame">New game</button><button id="undo" class="secondary">Undo move</button></div>
+<div class="row"><button id="flip" class="secondary">Flip board</button><button id="resign" class="secondary">Resign</button></div>
+<p class="muted">This board is a local two-sided practice game. It does not yet connect you to a live opponent.</p>
+</section>
+<aside class="panel">
+<h2>Game information</h2>
+<p class="muted">Select a piece, then select a highlighted destination. Legal chess moves, check, checkmate, stalemate and promotion are handled by the chess rules library.</p>
+<div class="status" id="moveList">Moves will appear here.</div>
+<h3>OCF rank ladder</h3>
+<div class="muted">Apprentice — 250<br>Guard — 500<br>Archer — 750<br>Charger — 1000<br>Leader — 1500<br>King — 2250<br>Master — 2750<br>Nation Master — 3000<br>Global Master — 3500<br>Honored One — 4750</div>
+<p class="muted">Standard Chess and Chess8 ratings/ranks are separate. Reaching a threshold does not automatically award a rank: cheating checks must happen first. A rank may be revoked for cheating, including down to NONE.</p>
+</aside>
+</div>
+</section>
 </main>
+<footer>OCF • Online Chess Federation</footer>
+
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
 <script>
 const firebaseConfig={apiKey:"AIzaSyAt_mZcFr1CPE6zmJgd3PEvvbBBmdAUX3A",authDomain:"online-chess-federation.firebaseapp.com",projectId:"online-chess-federation",storageBucket:"online-chess-federation.firebasestorage.app",messagingSenderId:"920959445283",appId:"1:920959445283:web:5ba225c91b63522bbcc496",measurementId:"G-DC7ML6KE45"};
 firebase.initializeApp(firebaseConfig);
-const auth=firebase.auth();
-const $=id=>document.getElementById(id);
-const status=$('status');
-function message(text,ok=false){status.textContent=text;status.className='status'+(ok?' ok':'')}
-function credentials(){return {email:$('email').value.trim(),password:$('password').value}}
-function explain(error){const code=error&&error.code||'';const map={
- 'auth/invalid-email':'That email address is not valid. Check it and try again.',
- 'auth/user-not-found':'No OCF account was found for that email. Create an account, or use Google if you registered with Google.',
- 'auth/wrong-password':'That password did not match. If this account was created with Google, choose Continue with Google instead.',
- 'auth/invalid-credential':'The sign-in details were not accepted. Check the password; if you registered with Google, use Continue with Google.',
- 'auth/email-already-in-use':'This email already has an account. Try signing in with Google if that is how you registered, or sign in with its existing email/password.',
- 'auth/weak-password':'Choose a password with at least 6 characters.',
- 'auth/popup-blocked':'The Google sign-in popup was blocked. Allow popups for this site and try again; redirect sign-in will also be attempted.',
- 'auth/popup-closed-by-user':'The Google sign-in window was closed before sign-in finished.',
- 'auth/unauthorized-domain':'This website domain is not authorized in Firebase. Add the exact domain under Firebase Authentication → Settings → Authorized domains.',
- 'auth/operation-not-allowed':'This sign-in method is not enabled in Firebase Authentication → Sign-in method.',
- 'auth/account-exists-with-different-credential':'An account already exists for this email using another sign-in method. Sign in using the original method first.',
- 'auth/network-request-failed':'Network error. Check your internet connection and try again.'};return map[code]||((error&&error.message)||'Something went wrong. Please try again.')}
-function busy(button,on){button.disabled=on;button.dataset.oldText??=button.textContent;button.textContent=on?'Please wait…':button.dataset.oldText}
-$('emailLogin').addEventListener('click',async()=>{const b=$('emailLogin');const {email,password}=credentials();if(!email||!password)return message('Enter both your email address and password.');busy(b,true);try{await auth.signInWithEmailAndPassword(email,password);message('Signed in successfully.',true)}catch(e){message(explain(e))}finally{busy(b,false)}});
-$('createAccount').addEventListener('click',async()=>{const b=$('createAccount');const {email,password}=credentials();if(!email||!password)return message('Enter an email address and choose a password.');if(password.length<6)return message('Choose a password with at least 6 characters.');busy(b,true);try{await auth.createUserWithEmailAndPassword(email,password);message('Your OCF account has been created.',true)}catch(e){message(explain(e))}finally{busy(b,false)}});
-$('resetPassword').addEventListener('click',async()=>{const email=$('email').value.trim();if(!email)return message('Enter your email address first, then tap Forgot password?');try{await auth.sendPasswordResetEmail(email);message('If an email/password account exists for that address, Firebase has sent a password-reset email. Check your inbox and spam folder.',true)}catch(e){message(explain(e))}});
-$('googleLogin').addEventListener('click',async()=>{const b=$('googleLogin');busy(b,true);const provider=new firebase.auth.GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});try{await auth.signInWithPopup(provider);message('Signed in with Google.',true)}catch(e){if(e.code==='auth/popup-blocked'||e.code==='auth/operation-not-supported-in-this-environment'){try{await auth.signInWithRedirect(provider);return}catch(re){message(explain(re))}}else{message(explain(e))}}finally{busy(b,false)}});
-$('signOut').addEventListener('click',async()=>{const b=$('signOut');busy(b,true);try{await auth.signOut();message('You have signed out.',true)}catch(e){message(explain(e))}finally{busy(b,false)}});
-auth.onAuthStateChanged(user=>{if(user){$('loginView').hidden=true;$('accountView').hidden=false;$('userName').textContent=user.displayName||'OCF player';$('userEmail').textContent=user.email||'Email not provided';$('providers').textContent='Sign-in method(s): '+(user.providerData.map(p=>p.providerId==='google.com'?'Google':p.providerId==='password'?'Email/password':p.providerId).join(', ')||'Unknown');}else{$('loginView').hidden=false;$('accountView').hidden=true;$('userName').textContent='OCF player';$('userEmail').textContent='';$('providers').textContent='';}});
-auth.getRedirectResult().catch(e=>message(explain(e)));
-</script></body></html>
+const auth=firebase.auth(), db=firebase.firestore(), $=id=>document.getElementById(id);
+const rankLadder=[["Apprentice",250],["Guard",500],["Archer",750],["Charger",1000],["Leader",1500],["King",2250],["Master",2750],["Nation Master",3000],["Global Master",3500],["Honored One",4750]];
+let user=null, game=new Chess(), selected=null, legal=[], flipped=false, moves=[], profile={standardElo:100,chess8Elo:100};
+const glyph={wk:"♔",wq:"♕",wr:"♖",wb:"♗",wn:"♘",wp:"♙",bk:"♚",bq:"♛",br:"♜",bb:"♝",bn:"♞",bp:"♟"};
+function say(id,msg){$(id).textContent=msg}
+function currentVariant(){return $('variant').value}
+function rankFor(elo){let r="No rank yet";for(const [n,v] of rankLadder)if(elo>=v)r=n;return r}
+function refreshProfile(){say('standardElo',profile.standardElo);say('chess8Elo',profile.chess8Elo);say('standardRank',rankFor(profile.standardElo));say('chess8Rank',rankFor(profile.chess8Elo))}
+function squareColor(file,rank){return ((file.charCodeAt(0)-97)+(Number(rank)-1))%2===0?'dark':'light'}
+function chess8Allowed(move){
+ if(currentVariant()!=='chess8')return true;
+ if(move.flags.includes('k')||move.flags.includes('q'))return false;
+ // A pawn on the specified back-rank squares cannot double-step.
+ if(move.piece==='p' && (['1','8'].includes(move.from[1])) && Math.abs(Number(move.to[1])-Number(move.from[1]))===2)return false;
+ if(move.piece==='b'){
+   const wanted=$('bishopMode').value;
+   if(squareColor(move.from[0],move.from[1])!==wanted)return false;
+ }
+ return true;
+}
+function render(){
+ const board=$('board');board.innerHTML='';const b=game.board();
+ for(let ri=0;ri<8;ri++)for(let fi=0;fi<8;fi++){
+  const rank=flipped?ri+1:8-ri, file=String.fromCharCode(97+(flipped?7-fi:fi)), piece=b[8-rank][fi===-1?0:(flipped?7-fi:fi)];
+  const sq=file+rank, div=document.createElement('div');div.className='sq '+squareColor(file,rank);div.dataset.square=sq;
+  if(selected===sq)div.classList.add('selected');
+  const lm=legal.find(x=>x.to===sq);if(lm)div.classList.add(lm.captured?'capture':'legal');
+  const p=game.get(sq);if(p){const span=document.createElement('span');span.className='piece';span.textContent=glyph[p.color+p.type];div.appendChild(span)}
+  const sm=document.createElement('small');sm.textContent=sq;div.appendChild(sm);
+  div.addEventListener('click',()=>tapSquare(sq));board.appendChild(div);
+ }
+ const side=game.turn()==='w'?'White':'Black';
+ let st=game.in_check()?'Check! ':'';
+ if(game.game_over())st=game.in_checkmate()?'Checkmate. '+(game.turn()==='w'?'Black':'White')+' wins.':game.in_stalemate()?'Draw by stalemate.':'Game over.';
+ else st+=side+' to move.';
+ say('gameStatus',st);
+ say('moveList',moves.length?moves.map((m,i)=>(i%2===0?Math.floor(i/2)+1+'. ':'')+m).join(' '):'Moves will appear here.');
+}
+function tapSquare(sq){
+ const p=game.get(sq);
+ if(selected){
+  const chosen=legal.find(m=>m.to===sq);
+  if(chosen){
+   let move;
+   try{move=game.move({from:selected,to:sq,promotion:'q'})}catch(e){}
+   if(move){moves.push(move.san);selected=null;legal=[];render();return}
+  }
+ }
+ if(p&&p.color===game.turn()){
+  selected=sq;legal=game.moves({square:sq,verbose:true}).filter(chess8Allowed);
+ }else{selected=null;legal=[]}
+ render();
+}
+function resetGame(){game=new Chess();selected=null;legal=[];moves=[];render()}
+$('newGame').onclick=resetGame;
+$('undo').onclick=()=>{const m=game.undo();if(m){moves.pop();selected=null;legal=[];render()}};
+$('flip').onclick=()=>{flipped=!flipped;render()};
+$('resign').onclick=()=>{say('gameStatus',(game.turn()==='w'?'White':'Black')+' resigns. Practice game ended.');selected=null;legal=[]};
+$('variant').onchange=()=>{resetGame();say('gameStatus',currentVariant()==='chess8'?'Chess8 selected. Choose the bishop square-colour mode.':'Standard Chess selected.')};
+$('bishopMode').onchange=()=>{selected=null;legal=[];render()};
+function authMessage(t){say('authStatus',t)}
+$('emailLogin').onclick=async()=>{try{await auth.signInWithEmailAndPassword($('email').value.trim(),$('password').value);authMessage('Signed in.')}catch(e){authMessage(e.message)}};
+$('createAccount').onclick=async()=>{try{await auth.createUserWithEmailAndPassword($('email').value.trim(),$('password').value);authMessage('Account created.')}catch(e){authMessage(e.message)}};
+$('googleLogin').onclick=async()=>{try{await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider())}catch(e){authMessage(e.message)}};
+$('resetPassword').onclick=async()=>{try{await auth.sendPasswordResetEmail($('email').value.trim());authMessage('Password reset email sent if the account exists.')}catch(e){authMessage(e.message)}};
+$('signOut').onclick=()=>auth.signOut();
+$('saveProfile').onclick=async()=>{
+ if(!user)return;const name=$('displayName').value.trim();if(name.length<2)return say('profileStatus','Name must be at least 2 characters.');
+ try{await db.collection('players').doc(user.uid).set({displayName:name,standardElo:profile.standardElo,chess8Elo:profile.chess8Elo,updatedAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});say('profileStatus','Profile saved.');$('welcome').textContent='Welcome, '+name}catch(e){say('profileStatus','Could not save profile: '+e.message)}
+};
+auth.onAuthStateChanged(async u=>{
+ user=u;
+ if(!u){$('loginPanel').classList.remove('hidden');$('app').classList.add('hidden');return}
+ $('loginPanel').classList.add('hidden');$('app').classList.remove('hidden');say('accountEmail',u.email||'Google account');
+ try{
+  const ref=db.collection('players').doc(u.uid), snap=await ref.get();
+  if(snap.exists){const d=snap.data();profile={standardElo:Number(d.standardElo??100),chess8Elo:Number(d.chess8Elo??100)};$('displayName').value=d.displayName||'';$('welcome').textContent='Welcome, '+(d.displayName||u.displayName||'player')}
+  else{profile={standardElo:100,chess8Elo:100};await ref.set({displayName:u.displayName||'OCF player',standardElo:100,chess8Elo:100,createdAt:firebase.firestore.FieldValue.serverTimestamp()},{merge:true});$('displayName').value=u.displayName||''}
+  refreshProfile();
+ }catch(e){say('profileStatus','Firestore setup needed: '+e.message+' Enable Cloud Firestore in Firebase Console and add the rules supplied with this file.')}
+});
+resetGame();
+</script>
+</body></html>
